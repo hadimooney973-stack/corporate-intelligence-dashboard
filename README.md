@@ -1,6 +1,6 @@
 # Corporate Intelligence & Financial Analytics Platform
 
-Phase one provides the development foundation and a dark Streamlit dashboard shell. Company research, financial calculations, forecasting and persistence are planned for later phases.
+The project includes a dark Streamlit shell and a standalone SEC financial data exporter. Dashboard analytics and forecasting are planned for later phases.
 
 ## Local setup
 
@@ -27,10 +27,65 @@ ruff format --check .
 
 - `app.py` is the Streamlit entry point.
 - `src/corporate_intelligence/ui/` owns presentation. Streamlit keeps the initial interface simple; the theme is configured in `.streamlit/config.toml`.
-- `data/` is reserved for retrieval with Requests; `database/` for SQLAlchemy and SQLite. Keeping them separate isolates network and storage concerns.
+- `data/` retrieves SEC data with Requests; `database/` for SQLAlchemy and SQLite. Keeping them separate isolates network and storage concerns.
 - `analytics/` is reserved for financial transformations with Pandas and NumPy; `forecasting/` for scikit-learn models. Separate packages keep analytical logic independent of UI.
 - Plotly is installed for future interactive charts.
 - The src layout and editable installation make imports consistent during development. `pyproject.toml` owns dependency ranges and tool settings; `requirements.txt` installs the project and development tools.
 - Pytest checks imports and renders the dashboard using Streamlit's test runner. Ruff handles linting and formatting.
 
-No credentials or external financial data sources are configured in this phase. Keep secrets in environment variables or untracked Streamlit secrets, and never commit local databases.
+Keep secrets in environment variables or untracked Streamlit secrets, and never commit local databases.
+
+## Phase 3 · SEC EDGAR ingestion
+
+The command-line exporter uses the [SEC ticker directory](https://www.sec.gov/files/company_tickers.json),
+[Submissions and Company Facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces).
+Run these commands from the repository root with the Python 3.12 virtual environment active.
+Enter your name or organization followed by a space and a monitored contact email when prompted.
+
+```bash
+read -r SEC_USER_AGENT
+export SEC_USER_AGENT
+python -m corporate_intelligence.data.ingest AAPL MSFT GOOGL AMZN NVDA
+python -m corporate_intelligence.data.ingest 320193 --years 8 --refresh
+SEC_LIVE=1 python -m pytest
+```
+
+The client reads the exported variable from the process environment. Do not commit contact details.
+Use one ingestion process at a time. It shares a four-request-per-second limit across threads,
+uses 5-second connect and 45-second read timeouts, and retries transient failures up to three
+times with exponential backoff. Long Retry-After delays stop the download. HTTP 403 stops
+immediately. Follow the [SEC fair-access guidance](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)
+across all devices. JSON responses are cached under ~/.cache/corporate-intelligence/sec for six hours.
+
+Each successful issuer replaces its own exports/CIK##########.csv file. The first error stops
+the batch. The Python API is corporate_intelligence.data.edgar.statements(identifier, years=5).
+The default window covers five completed fiscal years where available plus subsequent quarters.
+An issuer with a shorter history can return fewer periods.
+
+- Each row contains a reported USD amount, source tag, company identifiers, fiscal labels,
+  period dates, filing date, accession, filing index and Company Facts URL.
+- Annual rows use 10-K filings. Quarterly rows use 10-Q filings. Six- and nine-month flows
+  are labeled ytd. No synthetic Q4 or quarter-by-subtraction values are generated.
+  Instant balances have no start date. Irregular transition periods can fall outside the duration filters.
+- The filing report date excludes comparative years. The latest eligible amendment wins per
+  metric. Same-rank conflicts are omitted and logged. Later comparative restatements in
+  other years' reports are outside this policy.
+- Missing tags produce no row. An entirely unsupported issuer raises SECError. This mapping
+  covers standard US GAAP USD tags only. Inspect tag before comparing alternative definitions.
+  Debt components can overlap. Use debt only when a total is explicitly tagged. Never sum
+  the component rows indiscriminately. Operating expenses exclude cost-inclusive expense
+  tags. Capex uses reported PP&E payments and cash uses cash and cash equivalents.
+
+### FY2024 reconciliation references
+
+Amounts below are USD millions transcribed from the linked 10-Ks. The live tests compare
+these with SEC amounts in dollars. Offline replay uses two independently retrieved SEC
+Company Concept revenue facts for Apple and Alphabet with mocked filing metadata.
+
+| Filing | Fiscal end | Revenue | Net income |
+| --- | --- | ---: | ---: |
+| [Apple](https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm) | 2024-09-28 | 391,035 | 93,736 |
+| [Microsoft](https://www.sec.gov/Archives/edgar/data/789019/000095017024087843/msft-20240630.htm) | 2024-06-30 | 245,122 | 88,136 |
+| [Alphabet](https://www.sec.gov/Archives/edgar/data/1652044/000165204425000014/goog-20241231.htm) | 2024-12-31 | 350,018 | 100,118 |
+| [Amazon](https://www.sec.gov/Archives/edgar/data/1018724/000101872425000004/amzn-20241231.htm) | 2024-12-31 | 637,959 | 59,248 |
+| [NVIDIA](https://www.sec.gov/Archives/edgar/data/1045810/000104581024000029/nvda-20240128.htm) | 2024-01-28 | 60,922 | 29,760 |

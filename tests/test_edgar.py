@@ -1,0 +1,260 @@
+"""Offline SEC transport and fiscal-period regression tests."""
+
+from unittest.mock import Mock
+
+import pytest
+import requests
+
+from corporate_intelligence.data import sec_client
+from corporate_intelligence.data.edgar import resolve_cik, statements
+from corporate_intelligence.data.sec_client import SECClient, SECError
+
+PATH = "files/company_tickers.json"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    """Use an isolated cache and a synthetic identity."""
+    monkeypatch.setattr(sec_client, "_next_request", 0)
+    return SECClient("Test Suite test@example.org", tmp_path)
+
+
+def response(status=200, data=None):
+    """Make a Requests-like response."""
+    return Mock(status_code=status, headers={}, json=Mock(return_value=data))
+
+
+def test_contact_required(monkeypatch):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    with pytest.raises(ValueError):
+        SECClient()
+
+
+def test_identity_and_cache(client, monkeypatch):
+    get = Mock(return_value=response(200, {"0": {"ticker": "AAPL", "cik_str": 320193}}))
+    monkeypatch.setattr(requests, "get", get)
+    for name in ["aapl", 320193, "CIK0000320193", "AAPL"]:
+        assert resolve_cik(client, name) == "0000320193"
+    with pytest.raises(ValueError, match="Unknown"):
+        resolve_cik(client, "ZZZZZZ")
+    get.assert_called_once_with(
+        "https://www.sec.gov/" + PATH,
+        headers=client.headers,
+        timeout=(5, 45),
+        allow_redirects=False,
+    )
+    client.ttl = 0
+    resolve_cik(client, "AAPL")
+    assert get.call_count == 2
+
+
+@pytest.mark.parametrize("name", ["", "$BAD", "../abc", 0, "12345678901"])
+def test_invalid(client, name):
+    with pytest.raises(ValueError):
+        resolve_cik(client, name)
+
+
+def test_throttle_and_retry(client, monkeypatch):
+    limited = response(429)
+    limited.headers = {"Retry-After": "7"}
+    get = Mock(
+        side_effect=[limited, response(503), response(200, {"ok": 1}), response(200, {"ok": 1})]
+    )
+    clock = Mock(monotonic=Mock(return_value=100), time=Mock(return_value=100))
+    monkeypatch.setattr(sec_client, "time", clock)
+    monkeypatch.setattr(requests, "get", get)
+    client.get(PATH)
+    client.get("submissions/CIK0000320193.json")
+    assert clock.sleep.call_args_list[0].args == (7,)
+    assert clock.sleep.call_args_list[-1].args == (0.25,)
+
+
+@pytest.mark.parametrize(
+    "failure,count",
+    [
+        (requests.Timeout(), 4),
+        (requests.ConnectionError(), 4),
+        (response(429), 4),
+        (response(403), 1),
+        (response(404), 1),
+    ],
+)
+def test_network_failure(client, monkeypatch, failure, count):
+    get = Mock(side_effect=[failure] * 4)
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(sec_client, "_pace", Mock())
+    with pytest.raises(SECError):
+        client.get(PATH)
+    assert get.call_count == count
+    assert not (client.cache / PATH).exists()
+
+
+def fixture_client(tags):
+    """Model two fiscal periods and a partial amendment."""
+    reports = {
+        "form": ["10-K", "10-K/A", "10-Q"],
+        "reportDate": ["2024-06-30"] * 2 + ["2024-12-31"],
+        "accessionNumber": ["a", "b", "c"],
+    }
+    facts = {tag: {"units": {"USD": items}} for tag, items in tags.items()}
+    return Mock(
+        get=Mock(
+            side_effect=[
+                {"cik": 1, "filings": {"recent": reports}},
+                {"cik": 1, "facts": {"us-gaap": facts}},
+            ]
+        )
+    )
+
+
+ANNUAL = dict(
+    form="10-K",
+    accn="a",
+    fy=2024,
+    fp="FY",
+    filed="2024-08-01",
+    start="2023-07-01",
+    end="2024-06-30",
+    val=12,
+)
+QUARTER = dict(
+    form="10-Q",
+    accn="c",
+    fy=2025,
+    fp="Q2",
+    filed="2025-01-31",
+    start="2024-10-01",
+    end="2024-12-31",
+    val=3,
+)
+
+
+def test_partial_amendment_and_comparatives():
+    amended = dict(ANNUAL, form="10-K/A", accn="b", filed="2024-09-01", val=13)
+    client = fixture_client(
+        {
+            "SalesRevenueNet": [ANNUAL, ANNUAL, amended],
+            "NetIncomeLoss": [ANNUAL, dict(ANNUAL, end="2023-06-30", start="2022-07-01")],
+            "GrossProfit": [dict(ANNUAL, val=None)],
+        }
+    )
+    result = statements(1, client).set_index("metric")
+    assert result.value.to_dict() == {"revenue": 13, "net_income": 12}
+    assert result.loc["revenue", "accession"] == "b"
+    assert result.loc["revenue", "filed"] == "2024-09-01"
+    assert result.loc["net_income", "accession"] == "a"
+
+
+def test_fiscal_quarter_and_missing():
+    client = fixture_client(
+        {
+            "Revenues": [QUARTER, dict(QUARTER, start="2024-07-01", val=7)],
+            "Assets": [dict(QUARTER, start=None, val=0)],
+            "GrossProfit": [QUARTER, dict(QUARTER, val=4)],
+        }
+    )
+    frame = statements(1, client)
+    assert frame.value.tolist() == [0, 3, 7]
+    assert frame.period.tolist() == ["quarterly", "quarterly", "ytd"]
+    assert frame.fy.unique().tolist() == [2025]
+    assert frame.source_url.str.endswith("c-index.html").all()
+
+
+def test_missing_facts():
+    with pytest.raises(SECError, match="No supported"):
+        statements(1, fixture_client({}))
+
+
+def test_archive_five_year_cutoff_and_53_weeks():
+    """Retrieve older submissions and keep five annual filings plus the current quarter."""
+    annual = [
+        dict(
+            ANNUAL,
+            start=f"{year - 1}-07-01",
+            end=f"{year}-06-30",
+            fy=year,
+            accn=str(year),
+            filed=f"{year}-08-01",
+        )
+        for year in range(2019, 2025)
+    ]
+    annual[-1]["start"] = "2023-06-26"
+    archive = {
+        "form": ["10-K"] * 6,
+        "reportDate": [f["end"] for f in annual],
+        "accessionNumber": [f["accn"] for f in annual],
+    }
+    history = {
+        "recent": {"form": ["10-Q"], "reportDate": [QUARTER["end"]], "accessionNumber": ["c"]},
+        "files": [{"name": "CIK0000000001-submissions-001.json", "filingTo": "2024-08-01"}],
+    }
+    tags = {"Revenues": {"units": {"USD": [*annual, QUARTER]}}}
+    client = Mock(
+        get=Mock(
+            side_effect=[
+                {"cik": 1, "filings": history},
+                {"cik": 1, "facts": {"us-gaap": tags}},
+                archive,
+            ]
+        )
+    )
+    frame = statements(1, client)
+    assert frame.fy.tolist() == list(range(2020, 2026))
+    assert frame.period.tolist() == ["annual"] * 5 + ["quarterly"]
+
+
+@pytest.mark.parametrize(
+    "ticker,cik",
+    [("AAPL", 320193), ("MSFT", 789019), ("GOOGL", 1652044), ("AMZN", 1018724), ("NVDA", 1045810)],
+)
+def test_mocked_issuer_export(ticker, cik, client, monkeypatch):
+    """Exercise all requested mappings with synthetic data through the HTTP boundary."""
+    flows = [
+        "Revenues",
+        "NetIncomeLoss",
+        "OperatingIncomeLoss",
+        "GrossProfit",
+        "OperatingExpenses",
+        "NetCashProvidedByUsedInOperatingActivities",
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+    ]
+    balances = [
+        "Assets",
+        "Liabilities",
+        "StockholdersEquity",
+        "DebtCurrentAndNoncurrent",
+        "CashAndCashEquivalentsAtCarryingValue",
+    ]
+    tags = {
+        tag: {"units": {"USD": [ANNUAL if tag in flows else dict(ANNUAL, start=None)]}}
+        for tag in flows + balances
+    }
+    block = {"form": ["10-K"], "reportDate": [ANNUAL["end"]], "accessionNumber": ["a"]}
+    get = Mock(
+        side_effect=[
+            response(data={"0": {"ticker": ticker, "cik_str": cik}}),
+            response(
+                data={"cik": str(cik).zfill(10), "filings": {"recent": block}, "tickers": [ticker]}
+            ),
+            response(data={"cik": cik, "facts": {"us-gaap": tags}}),
+        ]
+    )
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(sec_client, "_pace", Mock())
+    frame = statements(ticker, client)
+    assert set(frame.metric) == {
+        "revenue",
+        "net_income",
+        "operating_income",
+        "gross_profit",
+        "operating_expenses",
+        "assets",
+        "liabilities",
+        "equity",
+        "debt",
+        "operating_cash_flow",
+        "capital_expenditures",
+        "cash",
+    }
+    assert set(frame.cik) == {str(cik).zfill(10)}
+    assert get.call_args.args[0] == f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
