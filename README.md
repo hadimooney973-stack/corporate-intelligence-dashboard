@@ -1,6 +1,7 @@
 # Corporate Intelligence & Financial Analytics Platform
 
-The project includes a Streamlit shell, SEC ingestion, SQLite storage and 14 financial calculations.
+Explore SEC financial statements and 14 financial calculations in a Streamlit dashboard
+with Plotly charts, a local SQLite database and filing-level source links.
 
 ## Local setup
 
@@ -34,6 +35,26 @@ ruff format --check .
 - Pytest checks imports and renders the dashboard using Streamlit's test runner. Ruff handles linting and formatting.
 
 Keep secrets in environment variables or untracked Streamlit secrets, and never commit local databases.
+
+## Phase 5 · Interactive dashboard
+
+Run `python -m streamlit run app.py` from the repository root. The company selector searches
+tickers and issuer names in the local database. To populate or refresh it, run the Phase 4
+import command below, then reload the dashboard. Set FINANCIAL_DB to use a different file.
+
+Use Company Overview for earnings and margins. Income Statement, Balance Sheet and Cash Flow
+Statement show selected standardized filing lines. Financial Ratios and Historical Performance
+use the calculations in [Financial metrics](FINANCIAL_METRICS.md).
+
+- Period ending filters by inclusive fiscal closing dates. KPIs refer to the latest visible
+  period. YoY comparisons and trailing calculations can use earlier data outside the range.
+- Revenue breakdown allocates revenue across cost of revenue, calculated residual operating
+  costs and operating income. Expense categories depend on SEC tags and can be incomplete.
+- Charts show gaps and tables show dashes for missing observations. A reported zero remains
+  zero. Quarterly views omit cumulative flows and do not generate a fourth quarter.
+- Export CSV downloads all standardized source lines for the selected issuer, frequency
+  and range in raw USD, including accession numbers, tags and SEC URLs. The filing links
+  are also available under SEC filings & data sources.
 
 ## Phase 4 · SQLite and financial analytics
 

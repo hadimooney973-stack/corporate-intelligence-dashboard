@@ -10,6 +10,11 @@ from .sec_client import SECClient, SECError
 
 _LOG = logging.getLogger(__name__)
 FLOWS = {
+    "cost_of_revenue": ("CostOfRevenue", "CostOfGoodsAndServicesSold"),
+    "research_development": ("ResearchAndDevelopmentExpense",),
+    "selling_general_admin": ("SellingGeneralAndAdministrativeExpense",),
+    "sales_marketing": ("SellingAndMarketingExpense",),
+    "general_admin": ("GeneralAndAdministrativeExpense",),
     "interest_expense": ("InterestExpenseNonoperating", "InterestExpense"),
     "income_tax": ("IncomeTaxExpenseBenefit",),
     "depreciation_amortization": (
