@@ -4,8 +4,11 @@ import os
 
 import pytest
 
+from corporate_intelligence.analytics.financial import calculate
 from corporate_intelligence.data.edgar import statements
 from corporate_intelligence.data.sec_client import SECClient
+from corporate_intelligence.database.schema import initialize
+from corporate_intelligence.database.store import history, save
 
 
 @pytest.mark.skipif(os.getenv("SEC_LIVE") != "1", reason="requires SEC_LIVE=1 and SEC_USER_AGENT")
@@ -44,3 +47,14 @@ def test_sec_company(ticker: str, cik: str, end: str, millions: int, income: int
     capex = {"AMZN": 82999, "NVDA": 1069}
     if ticker in capex:
         assert year.loc["capital_expenditures", "value"] == capex[ticker] * 1_000_000
+    engine = initialize(":memory:")
+    save(engine, frame)
+    annual_rows = history(engine, cik, "annual")
+    index = next(i for i, p in enumerate(annual_rows) if p.end.isoformat() == end)
+    result = calculate(annual_rows[index], annual_rows[:index])
+    assert result["net_profit_margin"] == pytest.approx(income / millions)
+    if ticker == "AAPL":
+        assert result["free_cash_flow"] == 108807000000
+    if ticker == "NVDA":
+        assert result["ebitda"] == 35583000000
+        assert result["debt_to_equity"] == pytest.approx(0.225906278)

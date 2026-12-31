@@ -10,6 +10,12 @@ from .sec_client import SECClient, SECError
 
 _LOG = logging.getLogger(__name__)
 FLOWS = {
+    "interest_expense": ("InterestExpenseNonoperating", "InterestExpense"),
+    "income_tax": ("IncomeTaxExpenseBenefit",),
+    "depreciation_amortization": (
+        "DepreciationAndAmortization",
+        "DepreciationDepletionAndAmortization",
+    ),
     "revenue": (
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "Revenues",
@@ -28,6 +34,10 @@ FLOWS = {
     ),
 }
 BALANCES = {
+    "current_assets": ("AssetsCurrent",),
+    "current_liabilities": ("LiabilitiesCurrent",),
+    "receivables": ("AccountsReceivableNetCurrent",),
+    "short_term_investments": ("MarketableSecuritiesCurrent", "ShortTermInvestments"),
     "assets": ("Assets",),
     "liabilities": ("Liabilities",),
     "equity": (
@@ -156,6 +166,16 @@ def _normalized(cik: str, facts: dict, reports: dict) -> list[dict]:
                             selected[key] = (rank, None)
                         continue
                 base = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc.replace('-', '')}"
+                fiscal_year = calendar[dates] if comparative else fact.get("fy")
+                if period != "annual":
+                    # Some 10-Q filings label the year by its start instead of its end.
+                    enclosing = {
+                        fy
+                        for (begin, finish), fy in calendar.items()
+                        if begin <= (fact.get("start") or fact["end"]) <= fact["end"] <= finish
+                    }
+                    if len(enclosing) == 1:
+                        fiscal_year = enclosing.pop()
                 selected[key] = (
                     rank,
                     dict(
@@ -166,7 +186,8 @@ def _normalized(cik: str, facts: dict, reports: dict) -> list[dict]:
                         period=period,
                         start=fact.get("start"),
                         end=fact["end"],
-                        fy=calendar[dates] if comparative else fact.get("fy"),
+                        fy=fiscal_year,
+                        source_fy=fact.get("fy"),
                         comparative=comparative,
                         source_report_end=source_end,
                         fp=fact.get("fp"),

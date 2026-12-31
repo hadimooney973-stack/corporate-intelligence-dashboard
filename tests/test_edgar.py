@@ -301,3 +301,25 @@ def test_comparative_only_fills_exact_gap():
     capex = result.loc["capital_expenditures"]
     assert capex.fy == 2024 and capex.comparative
     assert capex.accession == "later" and capex.source_report_end == "2025-06-30"
+
+
+def test_quarter_label_from_enclosing_annual_filing():
+    """Keep the reported year even when a later annual report resolves its ambiguity."""
+    annual = dict(ANNUAL, fy=2025, start="2024-07-01", end="2025-06-30", filed="2025-08-01")
+    quarter = dict(QUARTER, fy=2024)
+    reports = {
+        "form": ["10-K", "10-Q"],
+        "reportDate": [annual["end"], quarter["end"]],
+        "accessionNumber": ["a", "c"],
+    }
+    tags = {"NetIncomeLoss": {"units": {"USD": [annual, quarter]}}}
+    client = Mock(
+        get=Mock(
+            side_effect=[
+                {"cik": 1, "filings": {"recent": reports}},
+                {"cik": 1, "facts": {"us-gaap": tags}},
+            ]
+        )
+    )
+    result = statements(1, client).iloc[0]
+    assert result.fy == 2025 and result.source_fy == 2024 and result.fp == "Q2"

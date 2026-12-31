@@ -1,6 +1,6 @@
 # Corporate Intelligence & Financial Analytics Platform
 
-The project includes a dark Streamlit shell and a standalone SEC financial data exporter. Dashboard analytics and forecasting are planned for later phases.
+The project includes a Streamlit shell, SEC ingestion, SQLite storage and 14 financial calculations.
 
 ## Local setup
 
@@ -27,13 +27,40 @@ ruff format --check .
 
 - `app.py` is the Streamlit entry point.
 - `src/corporate_intelligence/ui/` owns presentation. Streamlit keeps the initial interface simple; the theme is configured in `.streamlit/config.toml`.
-- `data/` retrieves SEC data with Requests; `database/` for SQLAlchemy and SQLite. Keeping them separate isolates network and storage concerns.
-- `analytics/` is reserved for financial transformations with Pandas and NumPy; `forecasting/` for scikit-learn models. Separate packages keep analytical logic independent of UI.
+- `data/` retrieves SEC data with Requests. `database/` persists statement lines and filing metadata with SQLAlchemy and SQLite.
+- `analytics/` calculates financial metrics independently of storage and the UI. `forecasting/` is reserved for later models.
 - Plotly is installed for future interactive charts.
 - The src layout and editable installation make imports consistent during development. `pyproject.toml` owns dependency ranges and tool settings; `requirements.txt` installs the project and development tools.
 - Pytest checks imports and renders the dashboard using Streamlit's test runner. Ruff handles linting and formatting.
 
 Keep secrets in environment variables or untracked Streamlit secrets, and never commit local databases.
+
+## Phase 4 · SQLite and financial analytics
+
+Configure the local SEC contact as described below. Run either command from the project root.
+
+```bash
+python -m corporate_intelligence.database AAPL MSFT GOOGL AMZN NVDA
+python -m corporate_intelligence.database AAPL --period quarterly --years 5
+```
+
+Each command imports all available frequencies in the requested window, creates or updates
+the ignored local file `financials.sqlite3` and prints the latest selected period as JSON.
+Use `--database PATH` for a different file. The default is five completed years plus interim
+periods. See [formulas, inputs and limitations](FINANCIAL_METRICS.md).
+
+Read an existing database offline from Python with the following example.
+
+```python
+from corporate_intelligence.analytics.financial import calculate
+from corporate_intelligence.database.schema import initialize
+from corporate_intelligence.database.store import history
+
+engine = initialize()
+rows = history(engine, "320193", "annual")
+if rows:
+    print(calculate(rows[-1], rows[:-1]))
+```
 
 ## Phase 3 · SEC EDGAR ingestion
 
