@@ -39,18 +39,18 @@ Keep secrets in environment variables or untracked Streamlit secrets, and never 
 
 The command-line exporter uses the [SEC ticker directory](https://www.sec.gov/files/company_tickers.json),
 [Submissions and Company Facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces).
-Run these commands from the repository root with the Python 3.12 virtual environment active.
-Enter your name or organization followed by a space and a monitored contact email when prompted.
+From the repository root with the Python 3.12 virtual environment active, install dependencies.
+For first-time setup, copy .env.example to .env and replace the placeholder with your name or
+organization followed by a space and a monitored email. Keep existing local settings if configured.
 
 ```bash
-read -r SEC_USER_AGENT
-export SEC_USER_AGENT
+python -m pip install -r requirements.txt
 python -m corporate_intelligence.data.ingest AAPL MSFT GOOGL AMZN NVDA
 python -m corporate_intelligence.data.ingest 320193 --years 8 --refresh
 SEC_LIVE=1 python -m pytest
 ```
 
-The client reads the exported variable from the process environment. Do not commit contact details.
+An exported SEC_USER_AGENT overrides the local .env file. Do not commit contact details.
 Use one ingestion process at a time. It shares a four-request-per-second limit across threads,
 uses 5-second connect and 45-second read timeouts, and retries transient failures up to three
 times with exponential backoff. Long Retry-After delays stop the download. HTTP 403 stops
@@ -67,14 +67,17 @@ An issuer with a shorter history can return fewer periods.
 - Annual rows use 10-K filings. Quarterly rows use 10-Q filings. Six- and nine-month flows
   are labeled ytd. No synthetic Q4 or quarter-by-subtraction values are generated.
   Instant balances have no start date. Irregular transition periods can fall outside the duration filters.
-- The filing report date excludes comparative years. The latest eligible amendment wins per
-  metric. Same-rank conflicts are omitted and logged. Later comparative restatements in
-  other years' reports are outside this policy.
+- The latest eligible amendment wins per metric. Same-rank conflicts are omitted and logged.
+  A later 10-K comparative flow can fill an absent annual fact only when both dates match
+  the original annual net income period. The comparative flag and source_report_end identify
+  these rows. Use filed to avoid introducing future information into historical analyses.
 - Missing tags produce no row. An entirely unsupported issuer raises SECError. This mapping
   covers standard US GAAP USD tags only. Inspect tag before comparing alternative definitions.
   Debt components can overlap. Use debt only when a total is explicitly tagged. Never sum
   the component rows indiscriminately. Operating expenses exclude cost-inclusive expense
-  tags. Capex uses reported PP&E payments and cash uses cash and cash equivalents.
+  tags. Capex uses positive purchase amounts, preferring PP&E payments and falling back to
+  PaymentsToAcquireProductiveAssets. NVIDIA includes intangibles in this broader measure.
+  Cash uses cash and cash equivalents.
 
 ### FY2024 reconciliation references
 

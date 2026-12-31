@@ -24,7 +24,8 @@ def response(status=200, data=None):
     return Mock(status_code=status, headers={}, json=Mock(return_value=data))
 
 
-def test_contact_required(monkeypatch):
+def test_contact_required(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("SEC_USER_AGENT", raising=False)
     with pytest.raises(ValueError):
         SECClient()
@@ -258,3 +259,45 @@ def test_mocked_issuer_export(ticker, cik, client, monkeypatch):
     }
     assert set(frame.cik) == {str(cik).zfill(10)}
     assert get.call_args.args[0] == f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+
+
+def test_local_identity(tmp_path, monkeypatch):
+    """Read the ignored file locally and prioritize explicit environment settings."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    config = tmp_path / ".env"
+    config.write_text('SEC_USER_AGENT="Your Name contact@example.com"')
+    with pytest.raises(ValueError):
+        SECClient()
+    config.write_text('SEC_USER_AGENT="Test User test@example.org"')
+    assert SECClient().headers["User-Agent"] == "Test User test@example.org"
+    monkeypatch.setenv("SEC_USER_AGENT", "Other User other@example.org")
+    assert SECClient().headers["User-Agent"] == "Other User other@example.org"
+
+
+def test_comparative_only_fills_exact_gap():
+    """Preserve historical labels and prefer original records over later comparisons."""
+    later = dict(ANNUAL, accn="later", filed="2025-08-01", fy=2025, val=18)
+    reports = {
+        "form": ["10-K", "10-K"],
+        "reportDate": ["2024-06-30", "2025-06-30"],
+        "accessionNumber": ["a", "later"],
+    }
+    tags = {
+        "NetIncomeLoss": {"units": {"USD": [ANNUAL, later]}},
+        "PaymentsToAcquireProductiveAssets": {"units": {"USD": [later]}},
+        "GrossProfit": {"units": {"USD": [dict(later, start="2023-07-02")]}},
+    }
+    client = Mock(
+        get=Mock(
+            side_effect=[
+                {"cik": 1, "filings": {"recent": reports}},
+                {"cik": 1, "facts": {"us-gaap": tags}},
+            ]
+        )
+    )
+    result = statements(1, client).set_index("metric")
+    assert result.value.to_dict() == {"net_income": 12, "capital_expenditures": 18}
+    capex = result.loc["capital_expenditures"]
+    assert capex.fy == 2024 and capex.comparative
+    assert capex.accession == "later" and capex.source_report_end == "2025-06-30"

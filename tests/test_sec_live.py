@@ -31,3 +31,16 @@ def test_sec_company(ticker: str, cik: str, end: str, millions: int, income: int
     assert annual.loc[annual.end == end, "value"].item() == millions * 1_000_000
     profits = frame[(frame.metric == "net_income") & (frame.period == "annual")]
     assert profits.loc[profits.end == end, "value"].item() == income * 1_000_000
+    year = frame[(frame.period == "annual") & (frame.end == end)].set_index("metric")
+    assert {
+        "assets",
+        "equity",
+        "cash",
+        "operating_cash_flow",
+        "operating_income",
+        "capital_expenditures",
+        "long_term_debt_noncurrent",
+    } <= set(year.index)
+    capex = {"AMZN": 82999, "NVDA": 1069}
+    if ticker in capex:
+        assert year.loc["capital_expenditures", "value"] == capex[ticker] * 1_000_000

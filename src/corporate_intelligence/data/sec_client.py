@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 from threading import Lock
 
 import requests
+from dotenv import dotenv_values
 
 _LOG = logging.getLogger(__name__)
 _LOCK = Lock()
@@ -52,8 +53,17 @@ class SECClient:
     def __init__(
         self, user_agent: str | None = None, cache: Path | None = None, ttl: int = 21600
     ) -> None:
-        agent = user_agent or os.getenv("SEC_USER_AGENT", "")
-        if not re.fullmatch(r"[ -~]+\s[^\s@]+@[^\s@]+\.[^\s@]+", agent) or not agent.isascii():
+        agent = (
+            user_agent
+            or os.getenv("SEC_USER_AGENT")
+            or dotenv_values(".env", interpolate=False).get("SEC_USER_AGENT")
+            or ""
+        ).strip()
+        if (
+            not re.fullmatch(r"[ -~]+ [^\s@]+@[^\s@]+\.[^\s@]+", agent)
+            or not agent.isascii()
+            or agent.lower().endswith("@example.com")
+        ):
             raise ValueError("Set SEC_USER_AGENT to a name followed by a monitored email")
         self.headers = {"User-Agent": agent}
         self.cache = cache or Path.home() / ".cache" / "corporate-intelligence" / "sec"

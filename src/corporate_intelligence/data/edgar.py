@@ -24,6 +24,7 @@ FLOWS = {
     "capital_expenditures": (
         "PaymentsToAcquirePropertyPlantAndEquipment",
         "PaymentsForAdditionsToPropertyPlantAndEquipment",
+        "PaymentsToAcquireProductiveAssets",
     ),
 }
 BALANCES = {
@@ -110,19 +111,39 @@ def _period(metric: str, fact: dict) -> str | None:
 def _normalized(cik: str, facts: dict, reports: dict) -> list[dict]:
     """Select the latest filed non-null fact per period, retaining its source."""
     selected = {}
+    calendar = {}
+    for tag in TAGS["net_income"]:
+        for item in facts.get(tag, {}).get("units", {}).get("USD", []):
+            if (
+                item.get("form") == "10-K"
+                and reports.get(item.get("accn")) == ("10-K", item.get("end"))
+                and item.get("fy")
+                and _period("net_income", item) == "annual"
+            ):
+                calendar[(item["start"], item["end"])] = item["fy"]
     for metric, tags in TAGS.items():
         for priority, tag in enumerate(tags):
             for fact in facts.get(tag, {}).get("units", {}).get("USD", []):
                 acc = fact.get("accn")
                 if not acc or acc not in reports or fact.get("val") is None:
                     continue
-                if reports[acc] != (fact.get("form"), fact.get("end")):
+                source_form, source_end = reports[acc]
+                if source_form != fact.get("form"):
+                    continue
+                comparative = source_end != fact.get("end")
+                dates = (fact.get("start"), fact.get("end"))
+                if comparative and (
+                    metric not in FLOWS
+                    or source_form != "10-K"
+                    or dates not in calendar
+                    or source_end <= fact["end"]
+                ):
                     continue
                 period = _period(metric, fact)
                 if not period:
                     continue
                 key = (fact["end"], period, metric)
-                rank = (fact["filed"], fact["form"].endswith("/A"), -priority, acc)
+                rank = (not comparative, fact["filed"], fact["form"].endswith("/A"), -priority, acc)
                 if key in selected:
                     old_rank, old = selected[key]
                     if rank < old_rank:
@@ -145,7 +166,9 @@ def _normalized(cik: str, facts: dict, reports: dict) -> list[dict]:
                         period=period,
                         start=fact.get("start"),
                         end=fact["end"],
-                        fy=fact.get("fy"),
+                        fy=calendar[dates] if comparative else fact.get("fy"),
+                        comparative=comparative,
+                        source_report_end=source_end,
                         fp=fact.get("fp"),
                         form=fact["form"],
                         filed=fact["filed"],
