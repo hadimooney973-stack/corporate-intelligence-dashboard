@@ -154,6 +154,17 @@ def _normalized(cik: str, facts: dict, reports: dict) -> list[dict]:
                     or source_end <= fact["end"]
                 ):
                     continue
+                if source_form.startswith("10-Q") and fact.get("fp") == "FY":
+                    # A 10-Q can mislabel its interim period as FY. Anchor to a 10-K.
+                    spans = [
+                        (date.fromisoformat(source_end) - date.fromisoformat(begin)).days + 1
+                        for begin, finish in calendar
+                        if begin <= source_end <= finish
+                    ]
+                    if len(spans) == 1:
+                        for quarter, lo, hi in [(1, 75, 105), (2, 165, 200), (3, 250, 295)]:
+                            if lo <= spans[0] <= hi:
+                                fact = dict(fact, fp=f"Q{quarter}")
                 period = _period(metric, fact)
                 if not period:
                     continue
@@ -181,6 +192,14 @@ def _normalized(cik: str, facts: dict, reports: dict) -> list[dict]:
                     }
                     if len(enclosing) == 1:
                         fiscal_year = enclosing.pop()
+                    elif calendar and not enclosing:
+                        # An interim filing just after FY close can repeat the closed FY.
+                        latest = max(calendar, key=lambda pair: pair[1])
+                        elapsed = (
+                            date.fromisoformat(source_end) - date.fromisoformat(latest[1])
+                        ).days
+                        if 0 < elapsed <= 295 and fiscal_year == calendar[latest]:
+                            fiscal_year += 1
                 selected[key] = (
                     rank,
                     dict(
@@ -235,6 +254,8 @@ def statements(
     cutoff = annual_ends[-years - 1] if len(annual_ends) > years else ""
     frame = pd.DataFrame(rows)
     frame["company"] = submissions.get("name")
+    frame["sic"] = submissions.get("sic")
+    frame["industry"] = submissions.get("sicDescription")
     frame["tickers"] = ",".join(submissions.get("tickers", []))
     frame["facts_url"] = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
     frame = frame.loc[frame.end > cutoff]

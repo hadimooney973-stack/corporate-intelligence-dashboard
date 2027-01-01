@@ -10,9 +10,11 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
 
+from ..analytics.comparison import build_series
 from ..database.dashboard import directory, observations
 from ..database.schema import initialize
-from .presentation import BLUE, MARGINS, TEAL, build_series, chart, label, show_number, table
+from .comparison import render_comparison
+from .presentation import BLUE, MARGINS, TEAL, chart, label, show_number, table
 
 LOG = logging.getLogger(__name__)
 PAGES = [
@@ -22,6 +24,7 @@ PAGES = [
     "Cash Flow Statement",
     "Financial Ratios",
     "Historical Performance",
+    "Peer Comparison",
 ]
 CORE = ["revenue", "net_income", "operating_income", "net_profit_margin"]
 STATEMENTS = {
@@ -240,6 +243,12 @@ def _render() -> None:
             choice = matches[0]
         ticker, name = choice.split(" · ", 1)
         cik = companies[choice]
+        page = st.radio(
+            "View", PAGES, key="navigation", horizontal=True, label_visibility="collapsed"
+        )
+        if page == "Peer Comparison":
+            render_comparison(engine, companies, choice, mode, c, d)
+            return
         with st.spinner("Loading financial statements…"):
             raw = observations(engine, cik, mode.lower())
     finally:
@@ -275,7 +284,6 @@ def _render() -> None:
         width="stretch",
         on_click="ignore",
     )
-    page = st.radio("View", PAGES, key="navigation", horizontal=True, label_visibility="collapsed")
     end = df.index[-1]
     st.html(
         f'<div class="identity"><strong>{escape(name)}</strong>'

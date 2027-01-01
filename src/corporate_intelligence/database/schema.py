@@ -30,6 +30,14 @@ companies = Table(
     Column("facts_url", Text, nullable=False),
     CheckConstraint("length(cik)=10 AND cik NOT GLOB '*[^0-9]*'"),
 )
+industries = Table(
+    "issuer_industries",
+    metadata,
+    Column("cik", ForeignKey("companies.cik", ondelete="CASCADE"), primary_key=True),
+    Column("sic", Text, nullable=False, index=True),
+    Column("description", Text, nullable=False),
+    CheckConstraint("length(sic)=4 AND sic NOT GLOB '*[^0-9]*'"),
+)
 symbols = Table(
     "symbols",
     metadata,

@@ -3,8 +3,6 @@
 import pandas as pd
 import plotly.graph_objects as go
 
-from ..analytics.financial import Period, calculate
-
 BLUE = "#579BFF"
 TEAL = "#30D4BE"
 VIOLET = "#AD99FF"
@@ -39,26 +37,6 @@ NAMES = {
 def label(key: str) -> str:
     """Readable metric label."""
     return NAMES.get(key, key.replace("_", " ").capitalize())
-
-
-def build_series(data: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
-    """Compute comparisons before display filtering, with full same-frequency history."""
-    rows = []
-    history = []
-    for end, group in data.groupby("end", sort=True):
-        r = group.iloc[0]
-        starts = group.start.dropna().unique()
-        if len(starts) > 1:
-            raise ValueError("Multiple start dates in one period")
-        values = dict(zip(group.metric, group.amount, strict=True))
-        period = Period(
-            r.cik, r.kind, int(r.fy), r.fp, starts[0] if len(starts) else None, end, values
-        )
-        ratios = calculate(period, history)
-        history.append(period)
-        name = f"FY {period.fy}" if period.kind == "annual" else f"{period.fp} FY{period.fy}"
-        rows.append({"end": end, "label": name, **values, **ratios})
-    return pd.DataFrame(rows).set_index("end"), list(ratios)
 
 
 def show_number(value: float, key: str, compact: bool = False) -> str:

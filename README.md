@@ -36,6 +36,36 @@ ruff format --check .
 
 Keep secrets in environment variables or untracked Streamlit secrets, and never commit local databases.
 
+## Phase 6 · Peer Comparison
+
+From the activated environment, configure SEC_USER_AGENT as described below and run the
+following commands to reproduce the local comparison universe. Reimport existing issuers
+once to populate the new SEC industry table. The database and contact stay local.
+
+```bash
+python -m corporate_intelligence.database AAPL MSFT GOOGL AMZN NVDA DELL SMCI AMD INTC ORCL ADBE CPNG CHWY W META SNAP PINS
+python -m streamlit run app.py
+```
+
+Choose **Peer Comparison**, a primary company and up to five other issuers. Matching
+industries appear first. Change the chart metric, reporting frequency, ending-date range
+or snapshot to explore 24 measures. The CSV contains the selected companies' history in
+raw USD, fractional rates and multiples, plus each metric's benchmark and contributor count.
+Inspect the filing links under the table to check exact dates and sources.
+
+The industry median uses all other local issuers with the same four-digit SEC Standard
+Industrial Classification (SIC) as the primary company. Each CIK contributes once, even
+with multiple tickers. Changing the visible competitors does not change membership.
+Each metric needs two nonmissing peers in the interval. Differences in rates use percentage
+points. Dollar and multiple differences use the original units.
+
+Annual reports align by calendar year of the period end. Standalone quarters align by
+calendar quarter of the period end. A company with multiple closes in a bucket contributes
+the latest one. Fiscal periods can cover different months. The snapshot initially favors
+the latest primary period with complete chart coverage. Earlier observations can inform
+growth or return calculations. Current classifications apply to historical data, and the
+small local sample is not representative of the entire industry.
+
 ## Phase 5 · Interactive dashboard
 
 Run `python -m streamlit run app.py` from the repository root. The company selector searches

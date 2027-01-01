@@ -3,7 +3,7 @@
 import pandas as pd
 from sqlalchemy import Engine, select
 
-from .schema import companies, lines, metrics, periods, sources, symbols
+from .schema import companies, industries, lines, metrics, periods, sources, symbols
 
 
 def directory(engine: Engine) -> dict[str, str]:
@@ -17,7 +17,7 @@ def directory(engine: Engine) -> dict[str, str]:
         return {f"{r.ticker} · {r.name}": r.cik for r in db.execute(query)}
 
 
-def observations(engine: Engine, cik: str, kind: str) -> pd.DataFrame:
+def observations(engine: Engine, cik: str | list[str], kind: str) -> pd.DataFrame:
     """Return selected lines with source links and fiscal metadata."""
     query = (
         select(
@@ -36,8 +36,14 @@ def observations(engine: Engine, cik: str, kind: str) -> pd.DataFrame:
         .join(periods)
         .join(metrics)
         .join(sources)
-        .where(lines.c.cik == cik, lines.c.kind == kind)
+        .where(lines.c.cik.in_([cik] if isinstance(cik, str) else cik), lines.c.kind == kind)
         .order_by(lines.c.end, lines.c.metric)
     )
     with engine.connect() as db:
         return pd.read_sql(query, db)
+
+
+def classifications(engine: Engine) -> dict[str, tuple[str, str]]:
+    """Return current SEC SIC and description by issuer, independent of share class."""
+    with engine.connect() as db:
+        return {r.cik: (r.sic, r.description) for r in db.execute(select(industries))}

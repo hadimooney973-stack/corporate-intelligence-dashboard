@@ -323,3 +323,33 @@ def test_quarter_label_from_enclosing_annual_filing():
     )
     result = statements(1, client).iloc[0]
     assert result.fy == 2025 and result.source_fy == 2024 and result.fp == "Q2"
+
+
+@pytest.mark.parametrize(
+    "end,start,fy,fp,expected",
+    [
+        ("2023-09-30", "2023-07-01", 2024, "FY", (2024, "Q1")),
+        ("2023-12-31", "2023-10-01", 2024, "FY", (2024, "Q2")),
+        ("2024-09-30", "2024-07-01", 2024, "Q1", (2025, "Q1")),
+    ],
+)
+def test_interim_label_corrections(end, start, fy, fp, expected):
+    """Cover the mislabeled Dell and Oracle interim period patterns."""
+    interim = dict(QUARTER, start=start, end=end, fy=fy, fp=fp)
+    reports = {
+        "form": ["10-K", "10-Q"],
+        "reportDate": [ANNUAL["end"], end],
+        "accessionNumber": ["a", "c"],
+    }
+    tags = {"NetIncomeLoss": {"units": {"USD": [ANNUAL, interim]}}}
+    client = Mock(
+        get=Mock(
+            side_effect=[
+                {"cik": 1, "filings": {"recent": reports}},
+                {"cik": 1, "facts": {"us-gaap": tags}},
+            ]
+        )
+    )
+    row = statements(1, client).query("period=='quarterly'").iloc[0]
+    assert (row.fy, row.fp) == expected
+    assert row.source_fy == fy

@@ -8,7 +8,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from ..analytics.financial import Period
 from ..data.edgar import BALANCES, TAGS
-from .schema import companies, lines, metrics, periods, sources, symbols
+from .schema import companies, industries, lines, metrics, periods, sources, symbols
 
 CASH = {"capital_expenditures", "operating_cash_flow", "depreciation_amortization"}
 
@@ -86,6 +86,19 @@ def save(engine: Engine, frame: pd.DataFrame) -> None:
                 index_elements=["cik"], set_={"name": first.company, "facts_url": first.facts_url}
             )
         )
+        if "sic" in frame:
+            if frame.sic.nunique(dropna=False) != 1:
+                raise ValueError("Conflicting SEC industry codes")
+            db.execute(delete(industries).where(industries.c.cik == cik))
+            if pd.notna(first.sic) and str(first.sic).strip() not in ("", "0", "0000"):
+                description = first.get("industry")
+                db.execute(
+                    insert(industries).values(
+                        cik=cik,
+                        sic=str(first.sic).zfill(4),
+                        description=description if pd.notna(description) else "",
+                    )
+                )
         db.execute(delete(symbols).where(symbols.c.cik == cik))
         for symbol in set(str(first.tickers).split(",")) - {""}:
             db.execute(insert(symbols).values(cik=cik, ticker=symbol))
