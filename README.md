@@ -1,7 +1,7 @@
 # Corporate Intelligence & Financial Analytics Platform
 
-Explore SEC financial statements and 14 financial calculations in a Streamlit dashboard
-with Plotly charts, a local SQLite database and filing-level source links.
+Explore SEC financial statements, financial ratios, peer benchmarks and company valuations
+in a Streamlit dashboard with Plotly charts, local SQLite storage and filing-level source links.
 
 ## Local setup
 
@@ -30,11 +30,79 @@ ruff format --check .
 - `src/corporate_intelligence/ui/` owns presentation. Streamlit keeps the initial interface simple; the theme is configured in `.streamlit/config.toml`.
 - `data/` retrieves SEC data with Requests. `database/` persists statement lines and filing metadata with SQLAlchemy and SQLite.
 - `analytics/` calculates financial metrics independently of storage and the UI. `forecasting/` is reserved for later models.
-- Plotly is installed for future interactive charts.
+- Plotly renders interactive financial history, peer comparisons and valuation scenarios.
 - The src layout and editable installation make imports consistent during development. `pyproject.toml` owns dependency ranges and tool settings; `requirements.txt` installs the project and development tools.
 - Pytest checks imports and renders the dashboard using Streamlit's test runner. Ruff handles linting and formatting.
 
 Keep secrets in environment variables or untracked Streamlit secrets, and never commit local databases.
+
+## Phase 7 · Company valuation
+
+Run the Phase 6 import below once, including for existing companies, to load annual
+weighted-average diluted shares. Schema initialization adds the two valuation tables
+without rebuilding the database. In **Valuation**, select a company and adjust the
+forecast or peer group. All estimates use the latest annual data stored for each issuer.
+Quarterly filters on other pages have no effect here.
+
+### Discounted cash flow
+
+The DCF estimates enterprise value at fiscal year-end using annual free cash flow to the
+firm (FCFF). The starting assumptions are illustrative. Replace them with your own
+estimates before interpreting a result.
+
+1. Revenue compounds at the selected rate (initially 5%) for 1–15 years (default 5).
+   Operating margin moves linearly from reported operating income / revenue to the
+   target. The default holds the reported margin approximately flat. A loss-making
+   business requires an explicit positive terminal margin.
+2. After-tax operating profit (NOPAT) equals operating income less tax on positive
+   operating income (initially 21%). FCFF deducts reinvestment (initially 25% of positive
+   NOPAT). This simplified model ignores loss carryforwards and assumes zero net
+   reinvestment in loss years. It does not forecast individual working capital or capex lines.
+3. Discount each year-end FCFF at the weighted average cost of capital (WACC, initially
+   9%). Stable growth `g` starts at 2.5% and terminal return on invested capital (ROIC)
+   at 12%. Terminal value at year N equals
+   `NOPAT_N × (1 + g) × (1 − g / ROIC) / (WACC − g)`. Growth must be nonnegative and
+   below both WACC and ROIC. Add the discounted terminal value to discounted annual
+   FCFF. **Terminal PV / EV** shows the share of positive enterprise value attributable
+   to the perpetuity. [DCF methodology and reinvestment](https://pages.stern.nyu.edu/adamodar/pdfiles/eqnotes/valenhdcf.pdf)
+4. Equity equals enterprise value plus cash less gross debt. The model prefers a reported
+   total or current plus noncurrent debt. It labels long-term debt with or without
+   short-term borrowings or commercial paper as a proxy. Review the filing for overlap,
+   investments, leases, preferred equity or other claims. A missing or ambiguous debt
+   figure requires manual input. A negative equity residual is shown without a share price.
+5. Both methods divide equity by the same editable diluted share count. Annual weighted
+   averages may differ from outstanding shares today. Check subsequent splits and issuance.
+   For multiple share classes the estimate is company-wide.
+
+The sensitivity grid recomputes 25 scenarios at WACC steps of one percentage point
+and growth steps of half a point. The outline marks the selected inputs. Invalid
+perpetuities and unavailable prices stay blank. The grid falls back to equity or
+enterprise value when a per-share result is unavailable.
+
+### Comparable companies
+
+Choose up to six other issuers. Defaults use the same SEC industry code, with each CIK
+counted once. **Refresh market caps** downloads a public US company list from
+[CompaniesMarketCap](https://companiesmarketcap.com/usa/largest-companies-in-the-usa-by-market-cap/)
+in one request. Only unambiguous matches to local issuers are retained. The timestamp
+records retrieval, not trade time. The provider may delay or omit prices. The dashboard
+warns after seven days and excludes snapshot inputs predating the selected filings.
+Alternatively enter market caps manually in USD millions for a common pricing date.
+A successful refresh replaces the local snapshot and resets price overrides.
+
+Divide equity market value by annual net income (P/E), revenue (P/S) or closing book
+equity (P/B). Each method requires two peers with positive market caps and positive
+denominators. Multiply their median multiple by the corresponding positive target
+fundamental. The range uses the lowest and highest eligible peer multiples, and the
+gap equals implied equity / target market cap − 1. The target never enters its own
+benchmark. Differences in fiscal calendars, leverage, margins, growth and accounting
+can limit comparability. The pricing snapshot can be later than the DCF base date.
+[Equity multiples and comparables](https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/market-based-valuation-price-enterprise-value-multiples)
+
+**Reset scenario** restores defaults. **Export ZIP** saves the available calculations,
+market inputs, peer valuations and SEC source lines as CSVs. Exported dollars and
+share counts are unscaled except fields ending in `_m` (millions). Rates are fractions.
+Scenario overrides are temporary and leave the SEC records unchanged.
 
 ## Phase 6 · Peer Comparison
 

@@ -71,6 +71,27 @@ sources = Table(
     Column("source_url", Text, nullable=False),
     CheckConstraint("filed >= report_end"),
 )
+share_counts = Table(
+    "filing_diluted_shares",
+    metadata,
+    Column("cik", Text, primary_key=True),
+    Column("accession", Text, primary_key=True),
+    Column("shares", Integer, nullable=False),
+    CheckConstraint("typeof(shares)='integer' AND shares>0"),
+    ForeignKeyConstraint(
+        ["cik", "accession"], [sources.c.cik, sources.c.accession], ondelete="CASCADE"
+    ),
+)
+market_caps = Table(
+    "market_caps",
+    metadata,
+    Column("cik", ForeignKey("companies.cik", ondelete="CASCADE"), primary_key=True),
+    Column("ticker", Text, nullable=False),
+    Column("usd", Integer, nullable=False),
+    Column("retrieved", Text, nullable=False),
+    Column("source_url", Text, nullable=False),
+    CheckConstraint("typeof(usd)='integer' AND usd>0"),
+)
 metrics = Table(
     "financial_metrics",
     metadata,

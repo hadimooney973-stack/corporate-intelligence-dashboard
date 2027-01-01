@@ -15,6 +15,7 @@ from ..database.dashboard import directory, observations
 from ..database.schema import initialize
 from .comparison import render_comparison
 from .presentation import BLUE, MARGINS, TEAL, chart, label, show_number, table
+from .valuation import render_valuation
 
 LOG = logging.getLogger(__name__)
 PAGES = [
@@ -25,6 +26,7 @@ PAGES = [
     "Financial Ratios",
     "Historical Performance",
     "Peer Comparison",
+    "Valuation",
 ]
 CORE = ["revenue", "net_income", "operating_income", "net_profit_margin"]
 STATEMENTS = {
@@ -221,13 +223,8 @@ def _render() -> None:
             icon=":material/search:",
             placeholder="Ticker or company name",
         )
-        mode = b.segmented_control(
-            "Reporting period",
-            ["Annual", "Quarterly"],
-            default="Annual",
-            required=True,
-            key="frequency",
-            width="stretch",
+        page = st.radio(
+            "View", PAGES, key="navigation", horizontal=True, label_visibility="collapsed"
         )
         matches = [
             k
@@ -243,8 +240,16 @@ def _render() -> None:
             choice = matches[0]
         ticker, name = choice.split(" · ", 1)
         cik = companies[choice]
-        page = st.radio(
-            "View", PAGES, key="navigation", horizontal=True, label_visibility="collapsed"
+        if page == "Valuation":
+            render_valuation(engine, companies, choice, b, c, d)
+            return
+        mode = b.segmented_control(
+            "Reporting period",
+            ["Annual", "Quarterly"],
+            default="Annual",
+            required=True,
+            key="frequency",
+            width="stretch",
         )
         if page == "Peer Comparison":
             render_comparison(engine, companies, choice, mode, c, d)

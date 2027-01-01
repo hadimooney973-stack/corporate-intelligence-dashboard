@@ -9,6 +9,7 @@ from corporate_intelligence.data.edgar import statements
 from corporate_intelligence.data.sec_client import SECClient
 from corporate_intelligence.database.schema import initialize
 from corporate_intelligence.database.store import history, save
+from corporate_intelligence.database.valuation import annual_shares
 
 
 @pytest.mark.skipif(os.getenv("SEC_LIVE") != "1", reason="requires SEC_LIVE=1 and SEC_USER_AGENT")
@@ -51,6 +52,9 @@ def test_sec_company(ticker: str, cik: str, end: str, millions: int, income: int
     save(engine, frame)
     annual_rows = history(engine, cik, "annual")
     index = next(i for i, p in enumerate(annual_rows) if p.end.isoformat() == end)
+    shares = annual_shares(engine, cik, annual_rows[index].end)
+    assert shares and shares[0] > 0 and shares[1] in set(year.source_url)
+    assert frame.loc[frame.period != "annual", "diluted_shares"].isna().all()
     result = calculate(annual_rows[index], annual_rows[:index])
     assert result["net_profit_margin"] == pytest.approx(income / millions)
     if ticker == "AAPL":

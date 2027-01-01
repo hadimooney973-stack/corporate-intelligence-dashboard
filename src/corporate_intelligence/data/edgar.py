@@ -225,6 +225,24 @@ def _normalized(cik: str, facts: dict, reports: dict) -> list[dict]:
     return [row for _, row in selected.values() if row]
 
 
+def _annual_shares(facts: dict, reports: dict) -> dict[str, int]:
+    """Keep unambiguous full-year diluted share counts keyed by their filing."""
+    tag = facts.get("WeightedAverageNumberOfDilutedSharesOutstanding", {})
+    values: dict[str, set[int]] = {}
+    for item in tag.get("units", {}).get("shares", []):
+        acc, form, end = item.get("accn"), item.get("form"), item.get("end")
+        amount = item.get("val")
+        if (
+            form in {"10-K", "10-K/A"}
+            and reports.get(acc) == (form, end)
+            and type(amount) is int
+            and amount > 0
+            and _period("diluted_shares", item) == "annual"
+        ):
+            values.setdefault(acc, set()).add(amount)
+    return {acc: next(iter(items)) for acc, items in values.items() if len(items) == 1}
+
+
 def statements(
     identifier: str | int, client: SECClient | None = None, years: int = 5
 ) -> pd.DataFrame:
@@ -245,7 +263,9 @@ def statements(
             if len(annual) > years:
                 break
             reports.update(_reports(client.get("submissions/" + archive["name"])))
-        rows = _normalized(cik, payload["facts"].get("us-gaap", {}), reports)
+        facts = payload["facts"].get("us-gaap", {})
+        rows = _normalized(cik, facts, reports)
+        shares = _annual_shares(facts, reports)
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:
         raise SECError(f"Malformed SEC data for CIK {cik}") from exc
     if not rows:
@@ -253,6 +273,7 @@ def statements(
     annual_ends = sorted({end for form, end in reports.values() if form == "10-K"})
     cutoff = annual_ends[-years - 1] if len(annual_ends) > years else ""
     frame = pd.DataFrame(rows)
+    frame["diluted_shares"] = frame.accession.map(shares).where(~frame.comparative).astype("Int64")
     frame["company"] = submissions.get("name")
     frame["sic"] = submissions.get("sic")
     frame["industry"] = submissions.get("sicDescription")

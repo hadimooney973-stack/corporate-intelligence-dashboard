@@ -353,3 +353,21 @@ def test_interim_label_corrections(end, start, fy, fp, expected):
     row = statements(1, client).query("period=='quarterly'").iloc[0]
     assert (row.fy, row.fp) == expected
     assert row.source_fy == fy
+
+
+def test_diluted_share_disclosures():
+    """Annual share units must agree and match the primary filing period."""
+    from corporate_intelligence.data.edgar import _annual_shares
+
+    reports = {"a": ("10-K", ANNUAL["end"]), "c": ("10-Q", QUARTER["end"])}
+    items = [
+        ANNUAL,
+        ANNUAL,
+        QUARTER,
+        dict(ANNUAL, start="2024-04-01", val=25),
+        dict(ANNUAL, start="2022-07-01", end="2023-06-30", val=16),
+    ]
+    facts = {"WeightedAverageNumberOfDilutedSharesOutstanding": {"units": {"shares": items}}}
+    assert _annual_shares(facts, reports) == {"a": 12}
+    items.append(dict(ANNUAL, val=44))
+    assert _annual_shares(facts, reports) == {}

@@ -8,7 +8,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from ..analytics.financial import Period
 from ..data.edgar import BALANCES, TAGS
-from .schema import companies, industries, lines, metrics, periods, sources, symbols
+from .schema import companies, industries, lines, metrics, periods, share_counts, sources, symbols
 
 CASH = {"capital_expenditures", "operating_cash_flow", "depreciation_amortization"}
 
@@ -123,11 +123,29 @@ def save(engine: Engine, frame: pd.DataFrame) -> None:
                     .where(periods.c.cik == cik, periods.c.kind == key[0], periods.c.end == key[1])
                     .values(start=record["start"])
                 )
-        for table, records in ((periods, dates), (sources, list(filings.values()))):
+        counts = []
+        if "diluted_shares" in frame:
+            disclosed = frame.dropna(subset=["diluted_shares"])
+            if (
+                (disclosed.period != "annual") | (disclosed.end != disclosed.source_report_end)
+            ).any():
+                raise ValueError("Diluted shares must match the filing's annual reporting period")
+            for accession, group in disclosed.groupby("accession"):
+                number = group.diluted_shares.iloc[0]
+                if group.diluted_shares.nunique() != 1 or int(number) != number or number <= 0:
+                    raise ValueError("Invalid or conflicting diluted share count")
+                counts.append(dict(cik=cik, accession=accession, shares=int(number)))
+        for table, records in (
+            (periods, dates),
+            (sources, list(filings.values())),
+            (share_counts, counts),
+        ):
+            if not records:
+                continue
             db.execute(insert(table).on_conflict_do_nothing(), records)
             stored = {tuple(row) for row in db.execute(select(table).where(table.c.cik == cik))}
             if any(tuple(record[c.name] for c in table.c) not in stored for record in records):
-                raise ValueError("Conflicting period or source metadata")
+                raise ValueError(f"Conflicting records in {table.name}")
         existing = {
             (r.kind, r.end, r.metric): r
             for r in db.execute(
