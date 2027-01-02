@@ -14,6 +14,7 @@ from ..analytics.comparison import build_series
 from ..database.dashboard import directory, observations
 from ..database.schema import initialize
 from .comparison import render_comparison
+from .forecast import render_forecast
 from .presentation import BLUE, MARGINS, TEAL, chart, label, show_number, table
 from .valuation import render_valuation
 
@@ -27,6 +28,7 @@ PAGES = [
     "Historical Performance",
     "Peer Comparison",
     "Valuation",
+    "Forecasting",
 ]
 CORE = ["revenue", "net_income", "operating_income", "net_profit_margin"]
 STATEMENTS = {
@@ -240,6 +242,9 @@ def _render() -> None:
             choice = matches[0]
         ticker, name = choice.split(" · ", 1)
         cik = companies[choice]
+        if page == "Forecasting":
+            render_forecast(observations(engine, cik, "annual"), choice, b, c, d)
+            return
         if page == "Valuation":
             render_valuation(engine, companies, choice, b, c, d)
             return

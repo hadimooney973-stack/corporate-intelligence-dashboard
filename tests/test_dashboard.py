@@ -113,7 +113,11 @@ def test_search(dashboard, text):
 def test_all_views(dashboard):
     for page in PAGES:
         a = dashboard.radio[0].set_value(page).run()
-        assert not a.exception and not a.error and len(a.dataframe) == 2
+        assert not a.exception and not a.error
+        if page == "Forecasting":
+            assert a.info and not a.get("plotly_chart")
+            continue
+        assert len(a.dataframe) == 2
         if page == "Financial Ratios":
             assert a.dataframe[0].value.loc["Revenue growth YoY", "FY 2024"] == "25.00%"
 

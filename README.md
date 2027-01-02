@@ -29,12 +29,51 @@ ruff format --check .
 - `app.py` is the Streamlit entry point.
 - `src/corporate_intelligence/ui/` owns presentation. Streamlit keeps the initial interface simple; the theme is configured in `.streamlit/config.toml`.
 - `data/` retrieves SEC data with Requests. `database/` persists statement lines and filing metadata with SQLAlchemy and SQLite.
-- `analytics/` calculates financial metrics independently of storage and the UI. `forecasting/` is reserved for later models.
+- `analytics/` calculates financial metrics independently of storage and the UI. `forecasting/` fits annual trends, estimates uncertainty and backtests predictions.
 - Plotly renders interactive financial history, peer comparisons and valuation scenarios.
 - The src layout and editable installation make imports consistent during development. `pyproject.toml` owns dependency ranges and tool settings; `requirements.txt` installs the project and development tools.
 - Pytest checks imports and renders the dashboard using Streamlit's test runner. Ruff handles linting and formatting.
 
 Keep secrets in environment variables or untracked Streamlit secrets, and never commit local databases.
+
+## Phase 8 · Financial forecasting
+
+Open **Forecasting** and select a company, a one-to-five-year horizon and an 80%, 90%
+or 95% interval level. The three cards show next year's estimates. Select a metric
+to inspect its history, forecast and intervals. **Export CSV** downloads all available
+projections and interval endpoints in USD. No future values are saved as SEC facts.
+
+The model uses annual filings already in SQLite. To load more history, configure
+`SEC_USER_AGENT` as described below and run, for example,
+
+```bash
+python -m corporate_intelligence.database --years 10 AAPL MSFT GOOGL AMZN NVDA
+python -m streamlit run app.py
+```
+
+Each target uses its own latest uninterrupted series of at least five fiscal years.
+The model stops at missing inputs or a break in the fiscal calendar. Free cash flow
+is operating cash flow less capital expenditures. Quarterly values are excluded.
+
+Scikit-learn fits a separate ordinary least squares regression of each USD amount on
+elapsed fiscal years. A single feature keeps the fit interpretable with short histories.
+The model extrapolates a straight line and can produce implausible values during
+turnarounds or rapid growth. It does not impose accounting relationships across targets.
+
+For each future year the mean confidence interval is the fitted value plus or minus
+`t × s × sqrt(h)`. The prediction interval for an individual observation uses
+`t × s × sqrt(1 + h)`. Here `h = 1/n + (x − mean(x_train))² / Σ(x_train − mean(x_train))²`,
+`s` is residual standard error, and SciPy supplies the two-sided Student-t critical
+value with n − 2 degrees of freedom. Coverage is pointwise and assumes independent,
+normally distributed errors of constant variance around a stable trend. Real business
+cycles and correlated errors can invalidate these assumptions.
+
+Backtesting starts with three years, predicts the next year, then adds that observation
+and refits. The accuracy table reports mean absolute error (MAE), root mean squared
+error (RMSE) and the MAE from repeating the last observed value on identical test years.
+Lower is better. The test count matters, especially with only two holdouts. These
+one-year tests use the latest stored filings, including amendments. They cannot
+establish multi-year accuracy or reproduce historical information availability.
 
 ## Phase 7 · Company valuation
 
